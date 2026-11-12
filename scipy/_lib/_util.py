@@ -638,10 +638,27 @@ class MapWrapper:
             self.pool = pool
             self._mapfunc = self.pool
         else:
-            from multiprocessing import (
-                get_all_start_methods, get_context, get_start_method
-            )
+            # user supplies a number
+            if int(pool) == -1:
+                # use as many processors as possible
+                self._create_multiprocessing_pool(None)
+            elif int(pool) == 1:
+                pass
+            elif int(pool) > 1:
+                # use the number of processors requested
+                self._create_multiprocessing_pool(int(pool))
+            else:
+                raise RuntimeError("Number of workers specified must be -1,"
+                                   " an int >= 1, or an object with a 'map' "
+                                   "method")
 
+    def _create_multiprocessing_pool(self, num_workers):
+        from multiprocessing import (
+            get_all_start_methods, get_context, get_start_method
+        )
+        from multiprocessing.pool import ThreadPool
+
+        if getattr(sys, "_is_gil_enabled", lambda: True)():
             method = get_start_method(allow_none=True)
 
             if (method is None and sys.version_info < (3, 14)
@@ -650,23 +667,12 @@ class MapWrapper:
                 # deadlocks. This backports that fix to older Python versions.
                 method = 'forkserver'
 
-            # user supplies a number
-            if int(pool) == -1:
-                # use as many processors as possible
-                self.pool = get_context(method=method).Pool()
-                self._mapfunc = self.pool.map
-                self._own_pool = True
-            elif int(pool) == 1:
-                pass
-            elif int(pool) > 1:
-                # use the number of processors requested
-                self.pool = get_context(method=method).Pool(processes=int(pool))
-                self._mapfunc = self.pool.map
-                self._own_pool = True
-            else:
-                raise RuntimeError("Number of workers specified must be -1,"
-                                   " an int >= 1, or an object with a 'map' "
-                                   "method")
+            self.pool = get_context(method=method).Pool(processes=num_workers)
+        else:
+            # No GIL, so we can use a thread pool:
+            self.pool = ThreadPool(processes=num_workers)
+        self._mapfunc = self.pool.map
+        self._own_pool = True
 
     def __enter__(self):
         return self
