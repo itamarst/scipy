@@ -583,7 +583,7 @@ def _item_for_scalar_function(x, xp=None):
             "Returning arrays with more than one dimension is deprecated when using"
             " ScalarFunction.",
             DeprecationWarning,
-            skip_file_prefixes=(os.path.dirname(__file__),),
+            skip_file_prefixes=(os.path.dirname(__file__),)
         )
     if x.ndim != 0:
         x = xp.reshape(x, (-1,))[0]
