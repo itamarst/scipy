@@ -8,8 +8,10 @@ import numbers
 from collections import namedtuple
 import inspect
 import math
+import pickle
 import sys
 import textwrap
+import threading
 from types import ModuleType
 from typing import Literal
 
@@ -581,7 +583,7 @@ def _item_for_scalar_function(x, xp=None):
             "Returning arrays with more than one dimension is deprecated when using"
             " ScalarFunction.",
             DeprecationWarning,
-            skip_file_prefixes=(os.path.dirname(__file__),)
+            skip_file_prefixes=(os.path.dirname(__file__),),
         )
     if x.ndim != 0:
         x = xp.reshape(x, (-1,))[0]
@@ -613,6 +615,29 @@ class _ScalarFunctionWrapper:
             ) from e
         return fx
 
+
+class _PerThreadFunc:
+    """
+    Wrap a callable, copying it per calling thread.
+
+    By having each thread haves its own copy, any internal state in the
+    callable is not shared across threads. This provides similar thread-safety
+    guarantees to ``multiprocessing.Pool``, where each worker gets own separate
+    copy of the callable passed to ``Pool.map()``.
+
+    Copying is done by pickling and unpickling.
+    """
+
+    def __init__(self, func):
+        self._func = func
+        self._thread_local = threading.local()
+
+    def __call__(self, x):
+        if not hasattr(self._thread_local, "func"):
+            self._thread_local.func = pickle.loads(pickle.dumps(self._func))
+        return self._thread_local.func(x)
+
+
 class MapWrapper:
     """
     Parallelisation wrapper for working with map-like callables, such as
@@ -628,11 +653,27 @@ class MapWrapper:
         If `pool` is a map-like callable that follows the same
         calling sequence as the built-in map function, then this callable is
         used for parallelization.
+
+    allow_threads: bool or "clone_func"
+        In cases where a ``multiprocessing.Pool`` would usually be created,
+        control whether a thread pool can be substituted when there is no GIL.
+        If ``True``, substitute a thread pool on free-threaded Python with no
+        GIL.
+        If ``False``, stick to a process pool.
+        If ``"clone_func"``, substitute a thread pool on free-threaded Python
+        and give each worker threads its own copy of the mapped callable. This
+        ensures internal state is not shared across threads.
     """
-    def __init__(self, pool=1):
+
+    def __init__(self, pool=1, allow_threads=False):
         self.pool = None
         self._mapfunc = map
         self._own_pool = False
+        self._internal_thread_pool = False
+        if isinstance(allow_threads, bool) or allow_threads == "clone_func":
+            self._allow_threads = allow_threads
+        else:
+            raise RuntimeError("`allow_threads` must be bool or 'clone_func'")
 
         if callable(pool):
             self.pool = pool
@@ -658,7 +699,8 @@ class MapWrapper:
         )
         from multiprocessing.pool import ThreadPool
 
-        if getattr(sys, "_is_gil_enabled", lambda: True)():
+        gil_enabled = getattr(sys, "_is_gil_enabled", lambda: True)()
+        if gil_enabled or not self._allow_threads:
             method = get_start_method(allow_none=True)
 
             if (method is None and sys.version_info < (3, 14)
@@ -671,6 +713,7 @@ class MapWrapper:
         else:
             # No GIL, so we can use a thread pool:
             self.pool = ThreadPool(processes=num_workers)
+            self._internal_thread_pool = True
         self._mapfunc = self.pool.map
         self._own_pool = True
 
@@ -695,6 +738,9 @@ class MapWrapper:
             self.pool.terminate()
 
     def __call__(self, func, iterable):
+        if self._allow_threads == "clone_func" and self._internal_thread_pool:
+            func = _PerThreadFunc(func)
+
         # only accept one iterable because that's all Pool.map accepts
         try:
             return self._mapfunc(func, iterable)
