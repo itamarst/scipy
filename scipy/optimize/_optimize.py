@@ -3871,7 +3871,7 @@ def brute(func, ranges, args=(), Ns=20, full_output=0, finish=fmin,
     wrapped_func = _Brute_Wrapper(func, args)
 
     # iterate over input arrays, possibly in parallel
-    with MapWrapper(pool=workers, allow_threads="clone_func") as mapper:
+    with MapWrapper(pool=workers) as mapper:
         Jout = np.array(list(mapper(wrapped_func, grid)))
         if (N == 1):
             grid = (grid,)

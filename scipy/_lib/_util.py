@@ -654,15 +654,14 @@ class MapWrapper:
         calling sequence as the built-in map function, then this callable is
         used for parallelization.
 
-    allow_threads: bool or "clone_func"
+    allow_threads: bool
         In cases where a ``multiprocessing.Pool`` would usually be created,
         control whether a thread pool can be substituted when there is no GIL.
         If ``True``, substitute a thread pool on free-threaded Python with no
         GIL.
         If ``False``, stick to a process pool.
-        If ``"clone_func"``, substitute a thread pool on free-threaded Python
-        and give each worker threads its own copy of the mapped callable. This
-        ensures internal state is not shared across threads.
+        Other options may be added in the future to support additional
+        variations involving thread-safety constraints.
     """
 
     def __init__(self, pool=1, allow_threads=False):
@@ -670,10 +669,10 @@ class MapWrapper:
         self._mapfunc = map
         self._own_pool = False
         self._internal_thread_pool = False
-        if isinstance(allow_threads, bool) or allow_threads == "clone_func":
+        if isinstance(allow_threads, bool):
             self._allow_threads = allow_threads
         else:
-            raise RuntimeError("`allow_threads` must be bool or 'clone_func'")
+            raise RuntimeError("`allow_threads` must be bool")
 
         if callable(pool):
             self.pool = pool
@@ -700,7 +699,7 @@ class MapWrapper:
         from multiprocessing.pool import ThreadPool
 
         gil_enabled = getattr(sys, "_is_gil_enabled", lambda: True)()
-        if gil_enabled or not self._allow_threads:
+        if gil_enabled:
             method = get_start_method(allow_none=True)
 
             if (method is None and sys.version_info < (3, 14)
@@ -738,9 +737,6 @@ class MapWrapper:
             self.pool.terminate()
 
     def __call__(self, func, iterable):
-        if self._allow_threads == "clone_func" and self._internal_thread_pool:
-            func = _PerThreadFunc(func)
-
         # only accept one iterable because that's all Pool.map accepts
         try:
             return self._mapfunc(func, iterable)
