@@ -132,7 +132,7 @@ def test_mapwrapper_parallel_threads_if_no_gil():
         assert_equal(list(out), expected)
 
         if not has_gil:
-            worker_thread_ids = set(mw(get_thread_ident, [()] * 200))
+            worker_thread_ids = set(mw(lambda _: get_thread_ident(), [None] * 200))
             assert len(worker_thread_ids) == 2
             assert get_thread_ident() not in worker_thread_ids
 
