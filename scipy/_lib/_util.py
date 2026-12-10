@@ -8,10 +8,8 @@ import numbers
 from collections import namedtuple
 import inspect
 import math
-import pickle
 import sys
 import textwrap
-import threading
 from types import ModuleType
 from typing import Literal
 
@@ -615,29 +613,6 @@ class _ScalarFunctionWrapper:
             ) from e
         return fx
 
-
-class _PerThreadFunc:
-    """
-    Wrap a callable, copying it per calling thread.
-
-    By having each thread haves its own copy, any internal state in the
-    callable is not shared across threads. This provides similar thread-safety
-    guarantees to ``multiprocessing.Pool``, where each worker gets own separate
-    copy of the callable passed to ``Pool.map()``.
-
-    Copying is done by pickling and unpickling.
-    """
-
-    def __init__(self, func):
-        self._func = func
-        self._thread_local = threading.local()
-
-    def __call__(self, x):
-        if not hasattr(self._thread_local, "func"):
-            self._thread_local.func = pickle.loads(pickle.dumps(self._func))
-        return self._thread_local.func(x)
-
-
 class MapWrapper:
     """
     Parallelisation wrapper for working with map-like callables, such as
@@ -663,16 +638,11 @@ class MapWrapper:
         Other options may be added in the future to support additional
         variations involving thread-safety constraints.
     """
-
     def __init__(self, pool=1, allow_threads=False):
         self.pool = None
         self._mapfunc = map
         self._own_pool = False
-        self._internal_thread_pool = False
-        if isinstance(allow_threads, bool):
-            self._allow_threads = allow_threads
-        else:
-            raise RuntimeError("`allow_threads` must be bool")
+        self._allow_threads = allow_threads
 
         if callable(pool):
             self.pool = pool
@@ -712,7 +682,6 @@ class MapWrapper:
         else:
             # No GIL, so we can use a thread pool:
             self.pool = ThreadPool(processes=num_workers)
-            self._internal_thread_pool = True
         self._mapfunc = self.pool.map
         self._own_pool = True
 
