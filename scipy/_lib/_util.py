@@ -669,7 +669,7 @@ class MapWrapper:
         from multiprocessing.pool import ThreadPool
 
         gil_enabled = getattr(sys, "_is_gil_enabled", lambda: True)()
-        if gil_enabled:
+        if gil_enabled or not self._allow_threads:
             method = get_start_method(allow_none=True)
 
             if (method is None and sys.version_info < (3, 14)
@@ -680,7 +680,7 @@ class MapWrapper:
 
             self.pool = get_context(method=method).Pool(processes=num_workers)
         else:
-            # No GIL, so we can use a thread pool:
+            # No GIL and threads are allowed, so use a lower-overhead thread pool:
             self.pool = ThreadPool(processes=num_workers)
         self._mapfunc = self.pool.map
         self._own_pool = True

@@ -96,6 +96,7 @@ def test_mapwrapper_parallel():
 
         assert_(p._own_pool is True)
         assert_(isinstance(p.pool, PWL))
+        assert not isinstance(p.pool, ThreadPool)
         assert_(p._mapfunc is not None)
 
     # the context manager should've closed the internal pool
@@ -121,13 +122,12 @@ def test_mapwrapper_parallel():
 @pytest.mark.xfail(IS_WASM, reason="cannot create process pool in Pyodide/WASM")
 def test_mapwrapper_parallel_threads_if_no_gil():
     has_gil = getattr(sys, "_is_gil_enabled", lambda: True)()
-    expected_class = PWL if has_gil else ThreadPool
 
     in_arg = np.arange(10.)
     expected = np.sin(in_arg)
 
     with MapWrapper(2, allow_threads=True) as mw:
-        assert isinstance(mw.pool, expected_class)
+        assert isinstance(mw.pool, ThreadPool) == (not has_gil)
         out = mw(np.sin, in_arg)
         assert_equal(list(out), expected)
 
